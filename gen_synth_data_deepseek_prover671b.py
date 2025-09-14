@@ -7,9 +7,10 @@ BF16 → 4bit 量子化＋推論スクリプト
 
 from pathlib import Path
 
-model_dir = Path("/home/Competition2025/P07/shareP07/share_model/quantized_prover_v2_4bit")
+model_dir = Path("/home/Competition2025/P05/shareP05/models/quantized_prover_v2_4bit")
+BASE_TOKENIZER_DIR = Path("/home/Competition2025/P05/shareP05/models/quantized_prover_v2_4bit")
 GPU_LIMIT_GIB = 70
-map_path = Path("/home/Competition2025/P07/shareP07/K_Nishizawa/synth_lab/custom_device_map_8GPU.json")
+map_path = Path("/home/Competition2025/P05/shareP05/workspace/knishizawa/synth_lab_p2/custom_device_map_8GPU.json")
 # GPU_LIMIT_GIB = 78
 # map_path = Path("/home/Competition2025/P07/shareP07/K_Nishizawa/synth_lab/custom_device_map_6GPU.json")
 out_dir = "university_math_out"  # 出力ディレクトリ
@@ -36,6 +37,9 @@ import traceback
 import random
 
 import torch
+torch.backends.cuda.matmul.allow_tf32 = True
+torch.backends.cudnn.allow_tf32 = True
+
 from transformers import (
     AutoConfig,
     AutoModelForCausalLM,
@@ -45,7 +49,8 @@ from transformers import (
     set_seed,
     logging as hf_logging,
 )
-from accelerate import dispatch_model
+
+from generate_prompt import generate_prompt
 
 # ─── Python ログ設定 ─────────────────────────────────────────────────────
 # 現在時刻を「YYYYMMDD_HHMM」の形式で取得
@@ -69,7 +74,7 @@ logging.basicConfig(
     ]
 )
 # Transformers ログを INFO レベル以上で出力
-hf_logging.set_verbosity_debug()
+hf_logging.set_verbosity_info()
 logging.info("▶︎ Logging initialized; output to %s", LOG_FILE)
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -112,97 +117,8 @@ def _monitor_vram(log_path: str, interval: float = 5.0):
             time.sleep(interval)
 # ────────────────────────────────────────────────────────────────────────────
 
-def _patched_prepare_inputs_for_generation(self, input_ids, **model_kwargs):
-    # 1) まずオリジナルを呼ぶ
-    outputs = _orig_prep(self, input_ids, **model_kwargs)
-
-    # 2) attention_mask があれば長さのズレをチェック
-    attn = outputs.get("attention_mask", None)
-    pkvs = model_kwargs.get("past_key_values", None)
-    if attn is not None and pkvs is not None:
-        expected = pkvs.get_max_length()  # ここは既に get_seq_length にエイリアス済み
-        actual   = attn.size(-1)
-        if actual != expected:
-            # 差分分だけ「1」のマスクを末尾に足す
-            pad_len = expected - actual
-            pad = torch.ones(
-                attn.shape[:-1] + (pad_len,),
-                dtype=attn.dtype,
-                device=attn.device,
-            )
-            outputs["attention_mask"] = torch.cat([attn, pad], dim=-1)
-    return outputs
-
-math_fields = [
-    "General mathematics", "History and biography of mathematics", "Mathematical logic", "Set theory", "Model theory",
-    "Proof theory", "Computability theory", "Combinatorics", "Graph theory", "Design theory",
-    "Enumerative combinatorics", "Order theory", "Lattice theory", "Universal algebra", "Number theory",
-    "Elementary number theory", "Diophantine equations", "Analytic number theory", "Algebraic number theory", "Transcendental number theory",
-    "Field theory", "Galois theory", "Polynomials", "Commutative algebra", "Ideal theory",
-    "Algebraic geometry", "Singularity theory", "Linear algebra", "Matrix theory", "Associative algebras",
-    "Noncommutative algebra", "Lie algebras", "Jordan algebras", "Hopf algebras", "Category theory",
-    "Homological algebra", "Algebraic K-theory", "Group theory", "Finite groups", "Abelian groups",
-    "Topological groups", "Lie groups", "Representation theory of groups", "Real analysis", "Functions of one real variable",
-    "Functions of several real variables", "Measure theory", "Integration theory", "Complex analysis", "Geometric function theory",
-    "Several complex variables", "Potential theory", "Special functions", "Ordinary differential equations", "Boundary value problems",
-    "Partial differential equations", "Elliptic PDE", "Parabolic PDE", "Hyperbolic PDE", "Dynamical systems",
-    "Ergodic theory", "Chaos theory", "Difference equations", "Functional equations", "Sequences and series",
-    "Summability theory", "Approximation theory", "Interpolation theory", "Fourier analysis", "Harmonic analysis",
-    "Wavelets", "Integral transforms", "Operator theory", "Functional analysis", "Banach spaces",
-    "Hilbert spaces", "Spectral theory", "Calculus of variations", "Optimal control", "Optimization",
-    "Geometry", "Projective geometry", "Convex geometry", "Discrete geometry", "Differential geometry",
-    "Riemannian geometry", "Symplectic geometry", "Topology", "General topology", "Algebraic topology",
-    "Knot theory", "Manifolds", "Global analysis", "Probability theory", "Stochastic processes",
-    "Statistics", "Numerical analysis", "Algorithms", "Computational complexity", "Cryptography",
-    "Classical mechanics", "Fluid dynamics", "Elasticity", "Thermodynamics", "Electromagnetism",
-    "Quantum mechanics", "Statistical mechanics", "Relativity", "Astronomy and astrophysics", "Geophysics",
-    "Operations research", "Game theory", "Economic mathematics", "Biomathematics", "Epidemiology modeling",
-    "Systems theory", "Control theory", "Information theory", "Coding theory", "Mathematics education" ]
-math_personalities = [
-    "passionate", "enthusiastic", "curious", "creative", "imaginative", "innovative", "inventive",
-    "resourceful", "ambitious", "driven", "motivated", "dedicated", "diligent", "hardworking",
-    "persistent", "perseverant", "resilient", "tenacious", "patient", "calm", "composed", "stoic",
-    "focused", "determined", "disciplined", "organized", "systematic", "methodical", "structured",
-    "efficient", "meticulous", "detail-oriented", "accurate", "precise", "rigorous", "thorough",
-    "analytic", "logical", "rational", "critical", "skeptical", "questioning", "probing", "observant",
-    "insightful", "intuitive", "abstract-minded", "conceptual", "symbolic-thinking", "pattern-seeking",
-    "spatial-thinking", "visual-thinking", "geometric-thinking", "experimental", "empirical",
-    "data-driven", "evidence-based", "probabilistic", "statistical", "algorithmic", "computational",
-    "axiomatic", "proof-driven", "deductive", "inductive", "heuristic", "optimistic", "pessimistic",
-    "realistic", "pragmatic", "philosophical", "contemplative", "reflective", "self-critical",
-    "perfectionistic", "risk-averse", "risk-taking", "open-minded", "versatile", "flexible", "adaptive",
-    "collaborative", "team-oriented", "cooperative", "supportive", "mentoring", "introverted",
-    "extroverted", "communicative", "articulate", "didactic", "pedagogical", "eloquent", "persuasive",
-    "leadership-minded", "visionary", "strategic", "big-picture thinker", "holistic",
-    "interdisciplinary", "multidisciplinary", "cross-cultural", "international", "networking",
-    "entrepreneurial", "ethical", "integrity-driven", "humble", "modest", "confident", "self-aware",
-    "competitive", "independent", "autonomous", "self-directed", "goal-oriented", "deadline-oriented",
-    "results-driven", "applied-oriented", "theory-oriented", "pure-math-minded", "foundational",
-    "practical", "solution-focused", "concept-exploring", "knowledge-seeking", "ingenious", "original",
-    "nonconformist", "maverick", "iconoclastic", "discoursive", "debate-loving", "collaborative-spirit",
-    "pedantic", "precocious", "metatheoretic", "symbol-manipulating", "innovation-driven",
-    "curiosity-driven", "detail-loving", "theorem-proving", "algorithm-designing", "notation-obsessed",
-    "formalistic", "constructive", "discrete-minded", "continuous-minded", "model-building",
-    "simulation-oriented", "numerical-oriented", "editorial", "reviewer-minded", "grant-seeking",
-    "lab-leading", "conference-enthusiast", "paper-writing", "problem-posing", "problem-solving",
-    "proof-checking", "error-detecting", "precision-obsessed", "symmetry-loving", "invariant-seeking",
-    "dimension-thinking", "axiom-hunting", "notation-inventing" ]
-academic_roles = ["Professor", "Associate Professor", "Assistant Professor", "Lecturer", "Instructor",
-                  "Postdoctoral Researcher", "Research Fellow", "Research Scientist", "PhD Candidate", "Teaching Assistant"]
-math_tasks = [
-    "Bachelor's Graduation Exam Proof Problem", "Master's Comprehensive Exam Proof Problem", "PhD Qualifying Exam Proof Problem",
-    "Doctoral Dissertation Defense Proof Problem", "Graduate-Level Research Proof Challenge", "Research-Level Proof Challenge",
-    "Olympiad-Level Proof Problem", "Putnam Competition Proof Problem", "IMO Shortlist Proof Problem",
-    "Frontier Research Proof Challenge", "Advanced Functional Analysis Proof Problem", "Algebraic Topology Proof Challenge",
-    "Quantum Field Theory Mathematical Proof Problem", "Langlands Program Theorem Proof Problem", "Undergraduate Calculus Calculation Problem",
-    "Linear Algebra Calculation Problem", "Number Theory Calculation Problem", "Probability and Statistics Calculation Problem",
-    "Numerical Analysis Calculation Problem", "Complex Analysis Calculation Problem",
-    "Calculus Multiple-Choice Calculation Problem (4 choices)", "Linear Algebra Multiple-Choice Calculation Problem (4 choices)",
-    "Number Theory Multiple-Choice Calculation Problem (4 choices)", "Probability and Statistics Multiple-Choice Calculation Problem (5 choices)",
-    "Numerical Analysis Multiple-Choice Calculation Problem (5 choices)" ]
-
 # 出力ディレクトリを作成
-os.system(f"mkdir -p {out_dir}")
+os.makedirs(out_dir, exist_ok=True)
 
 # 出力ファイル名を生成（タイムスタンプとランダム数を含める）
 current_time_no_symbols = datetime.now().strftime(
@@ -238,17 +154,17 @@ def main():
 
     # ───── GPU 環境チェック ─────
     NUM_GPUS = torch.cuda.device_count()
-    if NUM_GPUS is not SET_NUM_GPUS:
+    if NUM_GPUS != SET_NUM_GPUS:
         sys.exit(f"❌ Error: SET_NUM_GPUS:{SET_NUM_GPUS} is not actual GPU num {NUM_GPUS}.")
     logging.info(f"✅ Detected {NUM_GPUS} GPU(s)")
 
     # ─── GPU 数に応じてマップとメモリ上限を切り替え ───────────────────────
     if SET_NUM_GPUS == 8:
         GPU_LIMIT_GIB = 65
-        map_path = Path("/home/Competition2025/P07/shareP07/K_Nishizawa/synth_lab/custom_device_map_8GPU.json")
+        map_path = Path("/home/Competition2025/P05/shareP05/workspace/knishizawa/synth_lab_p2/custom_device_map_8GPU.json")
     else:  # 6 GPUs
         GPU_LIMIT_GIB = 78
-        map_path = Path("/home/Competition2025/P07/shareP07/K_Nishizawa/synth_lab/custom_device_map_6GPU.json")
+        map_path = Path("/home/Competition2025/P05/shareP05/workspace/knishizawa/synth_lab_p2/custom_device_map_6GPU.json")
 
     # ───── パス設定 ─────
     hf_repo = "deepseek-ai/DeepSeek-Prover-V2-671B"
@@ -268,7 +184,6 @@ def main():
 
     # ───── 3) max_memory マップ作成 ─────
     max_mem_map = {i: f"{GPU_LIMIT_GIB}GiB" for i in range(NUM_GPUS)}
-    # max_mem_map["cpu"] = "64GiB"
     logging.info(f"    • max_memory map: {max_mem_map}")
 
     # ───── カスタムマップをファイルからロード ─────
@@ -280,37 +195,8 @@ def main():
     logging.info(f"✅ Loaded custom_map from {map_path}")
     logging.debug(f"custom_map : {custom_map}")
 
-    # # カスタムマップ作成
-    # logging.info("[3/6] Building the custom device_map")
-    # num_layers = config.num_hidden_layers
-    # # モデル読み込み前でも、config から層数は取得できる
-    # num_layers = config.num_hidden_layers
-    # # 各レイヤーを環状に割り当て
-    # custom_map = {
-    #     "model.embed_tokens": "cuda:0",                                          # 埋め込み層
-    #     **{f"model.layers.{i}": f"cuda:{i % NUM_GPUS}" for i in range(num_layers)},  # 各中間層
-    #     "model.norm":         "cuda:0",                                          # 最終 LayerNorm
-    #     "lm_head":            "cuda:0",                                          # 出力ヘッド
-    # }
-    # logging.info(f"custom_map : {custom_map}")
-    # # ───── 追加︰custom_map をファイルに保存 ─────
-    # custom_map_path = "./custom_device_map.json"
-    # with open(custom_map_path, "w", encoding="utf-8") as map_f:
-    #     json.dump(custom_map, map_f, ensure_ascii=False, indent=2)
-    # logging.info(f"✅ Saved custom_map to {custom_map_path}")
+    # 4bit 設定（保存済み4bit重みを直接ロードするため未使用）
 
-    # 4bit 設定
-
-    bnb_config = BitsAndBytesConfig(
-        load_in_4bit=True,
-        bnb_4bit_quant_type="nf4",
-        bnb_4bit_use_double_quant=True,
-        bnb_4bit_compute_dtype=torch.bfloat16,
-        llm_int8_enable_fp32_cpu_offload=True,  # offload は使わない
-    )
-
-    # 3) Build empty model + balanced dispatch
-    # 3) Build an empty model
     # ───── 4) モデル読み込み ─────
     logging.info("[4/6] Loading 4bit-quantized model onto GPUs …")
     model = AutoModelForCausalLM.from_pretrained(
@@ -323,20 +209,11 @@ def main():
             max_memory=max_mem_map,
             low_cpu_mem_usage=True,
         )
-    # model = AutoModelForCausalLM.from_pretrained(
-    #     model_dir,
-    #     quantization_config=bnb_config,
-    #     device_map="balanced",   # GPU間でレイヤーを自動分散 :contentReference[oaicite:0]{index=0}
-    #     max_memory=max_mem_map,    # 各GPUに割り当てるVRAM上限
-    #     trust_remote_code=True,
-    #     torch_dtype=torch.bfloat16,
-    # )
 
     # デバイスマップ確認（"cpu" がないことをチェック）
     print(model.hf_device_map)
 
-    # Tie weights & eval mode
-    model.tie_weights()
+    # eval のみで十分
     model.eval()
 
     # モデルインスタンスのクラスを取得
@@ -344,49 +221,64 @@ def main():
     # 元の prepare_inputs_for_generation を保存
     _orig_prep = model_cls.prepare_inputs_for_generation
 
+    # _orig_prep = model_cls.prepare_inputs_for_generation の直後に定義し直し
     def _patched_prepare_inputs_for_generation(self, input_ids, **model_kwargs):
-        # 1) まずオリジナルを呼ぶ
-        outputs = _orig_prep(self, input_ids, **model_kwargs)
+        outs = _orig_prep(self, input_ids, **model_kwargs)
 
-        # 2) attention_mask があれば長さのズレをチェック
-        attn = outputs.get("attention_mask", None)
+        attn = outs.get("attention_mask", None)
         pkvs = model_kwargs.get("past_key_values", None)
         if attn is not None and pkvs is not None:
-            expected = pkvs.get_max_length()  # ここは既に get_seq_length にエイリアス済み
+            # past_len を取得（get_max_length 優先。無ければ seen_tokens）
+            if hasattr(pkvs, "get_max_length") and callable(pkvs.get_max_length):
+                past_len = pkvs.get_max_length()
+            else:
+                past_len = getattr(pkvs, "seen_tokens", 0)
+
+            cur_len = outs["input_ids"].size(-1)
+            expected = past_len + cur_len          # ← ここが重要
             actual   = attn.size(-1)
-            if actual != expected:
-                # 差分分だけ「1」のマスクを末尾に足す
+
+            if actual < expected:
                 pad_len = expected - actual
-                pad = torch.ones(
-                    attn.shape[:-1] + (pad_len,),
-                    dtype=attn.dtype,
-                    device=attn.device,
-                )
-                outputs["attention_mask"] = torch.cat([attn, pad], dim=-1)
-        return outputs
+                pad = torch.ones(attn.shape[:-1] + (pad_len,),
+                                dtype=attn.dtype, device=attn.device)
+                outs["attention_mask"] = torch.cat([attn, pad], dim=-1)
+            elif actual > expected:
+                # 余剰分だけ先頭を削る（末尾=直近トークンを保持）
+                outs["attention_mask"] = attn[..., actual - expected:]
+
+        return outs
 
     # 3) パッチを当てる
     model_cls.prepare_inputs_for_generation = _patched_prepare_inputs_for_generation
-    # logging.info("[INFO] Patched prepare_inputs_for_generation to auto-pad attention_mask")
 
     # sys.modules にロード済みの modeling_deepseek モジュールを探す
     for name, module in sys.modules.items():
         if name.endswith("modeling_deepseek"):
             if hasattr(module, "DynamicCache"):
                 cls = module.DynamicCache
-                # get_max_length がなければ alias として追加
-                if not hasattr(cls, "get_max_length"):
+                # get_max_length が無ければ get_seq_length を別名で提供
+                if not hasattr(cls, "get_max_length") and hasattr(cls, "get_seq_length"):
                     cls.get_max_length = cls.get_seq_length
-                logging.info(f"[INFO] Patched DynamicCache.get_max_length in module {name}")
+                # seen_tokens が無ければプロパティで提供（HF>=4.43 対応）
+                if not hasattr(cls, "seen_tokens"):
+                    try:
+                        cls.seen_tokens = property(lambda self: self.get_seq_length())
+                    except Exception:
+                        cls.seen_tokens = property(lambda self: 0)
+                logging.info(f"[INFO] Patched DynamicCache.get_max_length/seen_tokens in module {name}")
             break
     logging.info("✅ Model loaded")
 
     # ───── 6) トークナイザー読み込み ─────
     logging.info("[5/6] Loading tokenizer …")
+    # tokenizer は model_dir に無ければベースへフォールバック
+    tok_dir = model_dir if (model_dir/"tokenizer.json").exists() or (model_dir/"tokenizer.model").exists() else BASE_TOKENIZER_DIR
     tokenizer = AutoTokenizer.from_pretrained(
-        hf_repo,
+        tok_dir,
+        trust_remote_code=True,
         local_files_only=True,
-        use_fast=True
+        use_fast=False
     )
     logging.info("✅ Tokenizer loaded")
 
@@ -402,67 +294,22 @@ def main():
     for iteration in range(500):
         logging.info(f"===== Iteration {iteration} =====")
 
-        choiced_personalitie = random.choice(math_personalities)
-        choiced_role = random.choice(academic_roles)
-        choiced_math_field = random.choice(math_fields)
-        choiced_task = random.choice(math_tasks)
-        prompt_templates = [
-            (
-                f"You are a {choiced_personalitie} mathematics {choiced_role}. "
-                f"In the area of {choiced_math_field}, please create five different problems related to {choiced_task}. "
-                "Ensure that all problems and solutions are mathematically valid and verifiable—avoid any hallucination or unsubstantiated content. "
-                "High-difficulty problems are preferred, but do not include low-confidence or speculative material. "
-                "Please provide an **extensive and well-articulated Chain of Thought** for each item. "      # ①
-                "Your output must follow the format:\n"
-                "[\n"
-                "  {'Problem': <generate>, 'Chain of Thought (CoT)': <generate>, 'Answer': <generate>},\n"
-                "  ...  # total 5 dictionaries\n"
-                "]"
-            ),
-            (
-                f"As a {choiced_personalitie} {choiced_role} specializing in mathematics, "
-                f"you are working in the domain of {choiced_math_field}. "
-                f"Generate five distinct problems that would be relevant for {choiced_task}. "
-                "All generated content must be accurate and checkable—avoid hallucinations or unsupported statements. "
-                "While high-difficulty problems are desirable, ensure the outputs remain precise and reliable. "
-                "Since reviewers value transparency, **include a thorough, step-by-step Chain of Thought**. "  # ②
-                "Please return the result as a list of five dictionaries in this structure:\n"
-                "[\n"
-                "  {'Problem': <generate>, 'Chain of Thought (CoT)': <generate>, 'Answer': <generate>},\n"
-                "  ...  # total 5 items\n"
-                "]"
-            ),
-            (
-                f"You are a {choiced_personalitie} mathematical {choiced_role}. "
-                f"Within the field of {choiced_math_field}, design five unique problems suitable for {choiced_task}. "
-                "Make sure every problem and its solution are logically sound and verifiable—do not hallucinate or invent facts. "
-                "High-difficulty challenges are encouraged, but avoid including any content of questionable accuracy. "
-                "Kindly **aim for a meticulous and richly detailed Chain of Thought**, as longer explanations are appreciated. "  # ③
-                "Return the result in the format of a list containing five items:\n"
-                "[\n"
-                "  {'Problem': <generate>, 'Chain of Thought (CoT)': <generate>, 'Answer': <generate>},\n"
-                "  ...  # 5 entries\n"
-                "]"
-            )
-        ]
-
-
         # ランダムにプロンプトを選択
-        prompt = random.choice(prompt_templates)
+        prompt = generate_prompt()
         logging.info(f"Prompt is:\n{prompt}")
 
-        device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-        inputs = tokenizer(prompt, return_tensors="pt").to(device)
+        # embed_tokens のデバイスへ入力を配置
+        embed_dev = model.hf_device_map.get("model.embed_tokens", "cuda:0")
+        inputs = tokenizer(prompt, return_tensors="pt").to(embed_dev)
 
         # ───── 9) 推論実行 ─────
-        logging.info("[5/5] Generating… (no cache)")
+        logging.info("[5/5] Generating… (use_cache=True)")
         with torch.no_grad():
-            outputs = model.generate(**inputs, generation_config=gcfg, use_cache=False)
+            outputs = model.generate(**inputs, generation_config=gcfg, use_cache=True)
         result = tokenizer.batch_decode(outputs, skip_special_tokens=True)[0]
         logging.info("✅ Generation complete")
 
         # ───── 10) 結果を文字列化して保存 ─────
-        # dict で返ってきても、list で返ってきても、必ず一つの文字列にする
         result_str = result if isinstance(result, str) else str(result)
         logging.info("\n[5/5] === OUTPUT ===")
         logging.info(result_str)
@@ -477,4 +324,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

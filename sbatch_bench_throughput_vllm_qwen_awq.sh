@@ -1,24 +1,23 @@
 #!/bin/bash
 
-#SBATCH --job-name=4-Synth_Qwen3_32b_from_DeepMath_69_4     # ジョブ名
-#SBATCH --partition=P07                                     # パーティション
-#SBATCH --nodelist=osk-gpu69                                # 指定ノード
+#SBATCH --job-name=bench_throughput_vllm_qwen_awq           # ジョブ名
+#SBATCH --partition=P05                                     # パーティション
+#SBATCH --nodelist=osk-gpu64                                # 指定ノード
 #SBATCH --nodes=1                                           # ノード数
 #SBATCH --ntasks=1                                          # MPI 等で使うタスク数（単一プロセスなら1）
-#SBATCH --cpus-per-task=64                                  # 各タスクあたりの CPU スレッド数
-#SBATCH --gpus-per-node=4                                   # ノードあたりの GPU 数 (#SBATCH --gres=gpu:1 と同義)
-#SBATCH --mem=512G                                          # ノード全体のメモリ（必要に応じて調整）
+#SBATCH --cpus-per-task=128                                  # 各タスクあたりの CPU スレッド数
+#SBATCH --gpus-per-node=8                                   # ノードあたりの GPU 数 (#SBATCH --gres=gpu:1 と同義)
+#SBATCH --mem=1024G                                          # ノード全体のメモリ（必要に応じて調整）
 #SBATCH --time=24:00:00                                     # 最大実行時間
 #SBATCH --output=%x_%j.log                                  # 出力ログ（%x=ジョブ名, %j=ジョブID）
 
 # === モジュール初期化とロード ===
 module purge
 
-module load miniconda/24.7.1-py312
+# module load miniconda/24.7.1-py312
 module load cuda/12.4
 module load cudnn/9.6.0
 module load nccl/2.20.5
-
 
 # === 状態確認 ===
 echo "✅ Environment setup complete"
@@ -40,24 +39,29 @@ CONDA_BASE=$(dirname $(dirname "$CONDA_BIN"))
 source "$CONDA_BASE/etc/profile.d/conda.sh"
 echo "✅ Sourced conda.sh from $CONDA_BASE"
 
-conda activate /home/Competition2025/P07/shareP07/share_env_KN/Synth_gen_vllm
-echo "✅ Sourced activate /home/Competition2025/P07/shareP07/share_env_KN/Synth_gen_vllm"
+conda activate vllm-r1
+echo "✅ Sourced activate vllm-r1"
+
 
 export CUDA_HOME=/home/appli/cuda/12.4
 export PATH=$CUDA_HOME/bin:$PATH
 export LD_LIBRARY_PATH=$CUDA_HOME/lib64:$LD_LIBRARY_PATH
-export OMP_NUM_THREADS=1
-export OPENBLAS_NUM_THREADS=1
-export MKL_NUM_THREADS=1
-export VECLIB_MAXIMUM_THREADS=1
+export BITSANDBYTES_CUDA_HOME="$CUDA_HOME"
+export BITSANDBYTES_CUDA_VERSION=124
+export HF_HUB_ENABLE_HF_TRANSFER=1
+export VLLM_CPU_OFFLOAD=0
+export CUDA_LAUNCH_BLOCKING=1
+
 
 # === 実行コマンド ===
 echo "▶︎ Starting inference script at $(date)"
-srun python gen_synth_data_qwen3-32B.py \
-  --task deepmath \
-  --input-jsonl /home/Competition2025/P07/shareP07/K_Nishizawa/synth_lab/SeedData/DeepMath103k/0002.jsonl \
-  --out-dir /home/Competition2025/P07/shareP07/K_Nishizawa/synth_lab/synthetic_data/Qwen3-32B/from_DeepMath_103k/0002 \
-  --log-dir /home/Competition2025/P07/shareP07/K_Nishizawa/synth_lab/logs/Qwen3-32B/from_DeepMath_103k/0002 \
-  --cache-path /home/Competition2025/P07/shareP07/K_Nishizawa/synth_lab/cache/Qwen3-32B_from_DeepMath_103k/0002 \
-  --batch-size  4
+python bench_throughput_vllm_qwen_awq.py \
+  --tp 4 \
+  --pp 2 \
+  --log-file bench_mem.csv \
+  --log-interval 2 \
+  --max-len 16384 \
+  --util 0.95 \
+  --num-prompts 64 \
+  --max-gen 512
 echo "▶︎ Finished at $(date)"

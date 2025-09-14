@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-#SBATCH --job-name=Con_gen_synth_data_N69             # ジョブ名
-#SBATCH --partition=P07                               # パーティション
-#SBATCH --nodelist=osk-gpu69                          # 指定ノード
+#SBATCH --job-name=Con_gen_synth_data_N65             # ジョブ名
+#SBATCH --partition=P05                               # パーティション
+#SBATCH --nodelist=osk-gpu65                          # 指定ノード
 #SBATCH --nodes=1                                     # ノード数
 #SBATCH --ntasks=1                                    # 単一プロセスなら1
 #SBATCH --cpus-per-task=2                             # 各タスクあたりの CPU スレッド数
@@ -16,12 +16,12 @@ set -uo pipefail
 trap 'echo " Finish "' EXIT
 
 #─── ユーザー設定 ───────────────────────────────────────────
-PARTITION="P07"
+PARTITION="P05"
 USER_TARGET="kan.hatakeyama"
 SLEEP_INTERVAL=60
-SCANCEL_SH="/home/Competition2025/P07/shareP07/scripts/scancel.sh"
-SBATCH_SCRIPT="/home/Competition2025/P07/shareP07/K_Nishizawa/synth_lab/sbatch_gen_synth_data_qwen3_32b_from_DeepMath_69_4.sh"
-RUN_FLAG="/home/Competition2025/P07/shareP07/share_gen_synth-data_flag/node_69"
+SCANCEL_SH="/home/Competition2025/P05/shareP05/scripts/scancel.sh"
+SBATCH_SCRIPT="/home/Competition2025/P05/shareP05/workspace/knishizawa/synth_lab_p2/sbatch_gen_synth_data_qwen3_32b_from_DeepMath_69_4.sh"
+RUN_FLAG="/home/Competition2025/P05/shareP05/workspace/share_gen_synth-data_flag/node_65"
 #──────────────────────────────────────────────────────────
 
 launched_job=""
@@ -47,7 +47,7 @@ while true; do
     for jid in "${all_jobs[@]}"; do
       echo " → cancelling $jid"
       "$SCANCEL_SH" "$jid"
-      sleep 15
+      sleep 10
     done
   fi
 
