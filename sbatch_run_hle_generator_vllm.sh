@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=hle_gen_gpu                              # ジョブ名（短縮）
 #SBATCH --partition=P05                                     # パーティション
-#SBATCH --nodelist=osk-gpu60                                # 指定ノード（変数展開されない）
+#SBATCH --nodelist=osk-gpu64                               # 指定ノード（変数展開されない）
 #SBATCH --nodes=1                                           # ノード数
 #SBATCH --ntasks=1                                          # MPI 等で使うタスク数
 #SBATCH --cpus-per-task=128                                 # 各タスクあたりの CPU スレッド数
@@ -49,11 +49,11 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 
 # ノード番号をプレフィックスに含める
 python hle_generator_vllm.py \
+    --model "/home/Competition2025/P05/shareP05/models/Qwen3-235B-A22B-Thinking-2507-fp8/" \
     --num-problems 100 \
     --output-dir "outputs/run_test" \
-    --batch-size  32 \
+    --batch-size  80 \
     --temperature 0.5 \
-    --timeout-minutes 10 \
     --max-retries 2
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"

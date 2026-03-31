@@ -1,0 +1,98 @@
+{
+  "questions": [
+    {
+      "id": "hle_math_001",
+      "subject": "Mathematics",
+      "type": "short_answer",
+      "question": "Find the number of non-isomorphic groups of order 2025.",
+      "has_image": false
+    },
+    {
+      "id": "hle_physics_001",
+      "subject": "Physics",
+      "type": "multiple_choice",
+      "question": "In the Gross-Neveu model in 1+1 dimensions with N flavors of fermions, what is the critical value of N above which the theory exhibits asymptotic freedom?",
+      "choices": [
+        "N > 1",
+        "N > 2",
+        "N > \u03c0/2",
+        "All values of N"
+      ],
+      "has_image": false
+    },
+    {
+      "id": "hle_cs_001",
+      "subject": "Computer Science",
+      "type": "short_answer",
+      "question": "In the PSPACE-complete problem QBF (Quantified Boolean Formula), what is the maximum number of quantifier alternations needed to express any PSPACE computation on inputs of length n?",
+      "has_image": false
+    },
+    {
+      "id": "hle_bio_001",
+      "subject": "Biology",
+      "type": "multiple_choice",
+      "question": "In CRISPR-Cas9 gene editing, which PAM sequence is recognized by SpCas9 from Streptococcus pyogenes?",
+      "choices": [
+        "5'-NGG-3'",
+        "5'-TTN-3'",
+        "5'-NNGRRT-3'",
+        "5'-NNNNGATT-3'"
+      ],
+      "has_image": false
+    },
+    {
+      "id": "hle_chem_001",
+      "subject": "Chemistry",
+      "type": "short_answer",
+      "question": "What is the point group symmetry of the eclipsed conformation of ferrocene?",
+      "has_image": false
+    },
+    {
+      "id": "hle_math_002",
+      "subject": "Mathematics",
+      "type": "short_answer",
+      "question": "Compute the Euler characteristic of the moduli space M_{1,1} of elliptic curves.",
+      "has_image": false
+    },
+    {
+      "id": "hle_physics_002",
+      "subject": "Physics",
+      "type": "short_answer",
+      "question": "In Type IIA string theory compactified on a Calabi-Yau 3-fold, how many supersymmetries are preserved in four dimensions?",
+      "has_image": false
+    },
+    {
+      "id": "hle_econ_001",
+      "subject": "Economics",
+      "type": "multiple_choice",
+      "question": "In the Grossman-Stiglitz paradox, if information acquisition is costly and markets are informationally efficient, what equilibrium condition must hold?",
+      "choices": [
+        "All traders acquire information",
+        "No traders acquire information",
+        "A fraction of traders acquire information such that marginal benefit equals marginal cost",
+        "Information acquisition follows a random walk"
+      ],
+      "has_image": false
+    },
+    {
+      "id": "hle_ling_001",
+      "subject": "Linguistics",
+      "type": "short_answer",
+      "question": "In Optimality Theory, what is the name of the constraint that prohibits epenthesis?",
+      "has_image": false
+    },
+    {
+      "id": "hle_phil_001",
+      "subject": "Philosophy",
+      "type": "multiple_choice",
+      "question": "According to David Lewis's modal realism, what is the ontological status of possible worlds?",
+      "choices": [
+        "They are abstract objects",
+        "They are mental constructs",
+        "They are concrete physical realities",
+        "They are linguistic entities"
+      ],
+      "has_image": false
+    }
+  ]
+}
